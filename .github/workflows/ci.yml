@@ -1,0 +1,119 @@
+name: CI
+
+# Build + test on every push/PR to main, and produce a deployable publish artifact.
+# A manual, environment-gated job is included as a deploy placeholder (no real target wired yet).
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+# Avoid piling up redundant runs on the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_VERSION: '10.0.x'
+  SOLUTION: MediaExpertOnlineAPI.sln
+  API_PROJECT: src/Api/MediaExpert.Api.csproj
+  CONFIGURATION: Release
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
+
+jobs:
+  build-test:
+    name: Build, test & publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore "$SOLUTION"
+
+      - name: Build
+        run: dotnet build "$SOLUTION" --configuration "$CONFIGURATION" --no-restore
+
+      - name: Test
+        run: |
+          tests=$(find . -iname '*test*.csproj' -not -path '*/bin/*' -not -path '*/obj/*')
+          if [ -z "$tests" ]; then
+            echo "No test projects found — skipping tests. (This step will run them automatically once added.)"
+          else
+            dotnet test "$SOLUTION" --configuration "$CONFIGURATION" --no-build --verbosity normal \
+              --logger "trx;LogFileName=test-results.trx" --results-directory ./test-results
+          fi
+
+      - name: Upload test results
+        if: ${{ always() && hashFiles('test-results/**/*.trx') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results/**/*.trx
+          retention-days: 7
+
+      - name: Publish API
+        run: dotnet publish "$API_PROJECT" --configuration "$CONFIGURATION" --no-build --output ./publish
+
+      - name: Zip publish output
+        run: |
+          cd publish
+          zip -r ../mediaexpert-api.zip .
+
+      - name: Upload publish artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mediaexpert-api
+          path: mediaexpert-api.zip
+          retention-days: 14
+
+  # --------------------------------------------------------------------------
+  # Deploy placeholder.
+  #
+  # Runs ONLY on a manual trigger (Actions tab -> Run workflow) and targets the
+  # "production" GitHub Environment. Add required reviewers to that environment
+  # (Settings -> Environments -> production -> "Required reviewers") to enforce
+  # manual approval before this job runs.
+  #
+  # No real deploy is wired up yet — fill in the marked step once the target is
+  # chosen (e.g. azure/webapps-deploy with the downloaded zip).
+  # --------------------------------------------------------------------------
+  deploy:
+    name: Deploy (manual approval)
+    needs: build-test
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    steps:
+      - name: Download publish artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: mediaexpert-api
+          path: ./artifact
+
+      - name: Deploy (TODO — wire up target)
+        run: |
+          echo "Approved publish artifact is at ./artifact/mediaexpert-api.zip"
+          ls -la ./artifact
+          echo "No deployment target configured yet."
+          echo "Add the deploy step here once the host is known, for example:"
+          echo "  - uses: azure/webapps-deploy@v3 with app-name/publish-profile + package: ./artifact/mediaexpert-api.zip"

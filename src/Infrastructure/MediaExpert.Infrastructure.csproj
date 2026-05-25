@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>MediaExpert.Infrastructure</RootNamespace>
+  </PropertyGroup>
+
+  <!-- Gives access to Microsoft.Extensions.* (DI, Http, Options, Configuration, Logging)
+       and ASP.NET Core types (HttpResponse, StatusCodes) without pinning package versions. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- JWT bearer authentication + token creation (JsonWebTokenHandler comes in transitively). -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\MediaExpert.Core.csproj" />
+    <ProjectReference Include="..\Shared\MediaExpert.Shared.csproj" />
+  </ItemGroup>
+
+</Project>
